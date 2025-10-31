@@ -1,10 +1,24 @@
 [project]
 name = "profit"
 version = "0.1.0"
-description = "Add your description here"
+description = "Hybrid MCP + FastAPI server for financial analysis and tax projections"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28.1",
     "mcp[cli]>=1.19.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "pydantic>=2.0.0",
 ]
+
+[project.scripts]
+profit-api = "api:main"
+profit-mcp = "profit:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/profit"]

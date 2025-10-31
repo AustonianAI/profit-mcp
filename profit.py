@@ -1,101 +1,125 @@
-from typing import Any
-import httpx
+"""
+Profit MCP Server - Financial analysis tools for Claude Desktop.
+Provides tax refund projections and other financial analysis capabilities via MCP.
+"""
+
+import json
 from mcp.server.fastmcp import FastMCP
+from models import PaystubData
+from finance import calculate_tax_refund_projection
 
 # Initialize FastMCP server
 mcp = FastMCP("profit")
 
-# Constants
-NWS_API_BASE = "https://api.weather.gov"
-USER_AGENT = "weather-app/1.0"
-
-
-async def make_nws_request(url: str) -> dict[str, Any] | None:
-    """Make a request to the NWS API with proper error handling."""
-    headers = {
-        "User-Agent": USER_AGENT,
-        "Accept": "application/geo+json"
-    }
-    async with httpx.AsyncClient() as client:
-        try:
-            response = await client.get(url, headers=headers, timeout=30.0)
-            response.raise_for_status()
-            return response.json()
-        except Exception:
-            return None
-
-
-def format_alert(feature: dict) -> str:
-    """Format an alert feature into a readable string."""
-    props = feature["properties"]
-    return f"""
-Event: {props.get('event', 'Unknown')}
-Area: {props.get('areaDesc', 'Unknown')}
-Severity: {props.get('severity', 'Unknown')}
-Description: {props.get('description', 'No description available')}
-Instructions: {props.get('instruction', 'No specific instructions provided')}
-"""
-
 
 @mcp.tool()
-async def get_alerts(state: str) -> str:
-    """Get weather alerts for a US state.
+async def project_tax_refund(
+    gross_pay: float,
+    federal_tax_withheld: float,
+    pay_period_start: str,
+    pay_period_end: str,
+    pay_frequency: str,
+    filing_status: str = "single"
+) -> str:
+    """
+    Project potential tax refund based on paystub information using 2024 IRS tax brackets.
+
+    This tool helps estimate tax refunds by analyzing paystub data. When the user
+    provides paystub information (from a PDF, image, or manual entry), use this tool
+    to calculate federal income tax projections.
 
     Args:
-        state: Two-letter US state code (e.g. CA, NY)
+        gross_pay: Gross income for the pay period (must be positive)
+        federal_tax_withheld: Federal tax withheld for the pay period (0 or positive)
+        pay_period_start: Start date of pay period in YYYY-MM-DD format (e.g., "2024-10-01")
+        pay_period_end: End date of pay period in YYYY-MM-DD format (e.g., "2024-10-15")
+        pay_frequency: How often paid - one of: "weekly", "biweekly", "semi-monthly", "monthly"
+        filing_status: Tax filing status - one of: "single", "married_joint", "married_separate", "head_of_household" (default: "single")
+
+    Returns:
+        A formatted string containing the complete tax refund projection analysis
+
+    Example:
+        User says: "I got my paystub. Gross pay is $3000, federal tax withheld is $450,
+                    pay period is Oct 1-15, 2024, and I'm paid biweekly. I'm single."
+
+        You should extract the information and call:
+        project_tax_refund(
+            gross_pay=3000.00,
+            federal_tax_withheld=450.00,
+            pay_period_start="2024-10-01",
+            pay_period_end="2024-10-15",
+            pay_frequency="biweekly",
+            filing_status="single"
+        )
+
+        If user doesn't mention filing status, default to "single".
+        If user says "married" without specifying, assume "married_joint".
     """
-    url = f"{NWS_API_BASE}/alerts/active/area/{state}"
-    data = await make_nws_request(url)
+    try:
+        # Create PaystubData model from the parameters
+        paystub_data = PaystubData(
+            gross_pay=gross_pay,
+            federal_tax_withheld=federal_tax_withheld,
+            pay_period_start=pay_period_start,
+            pay_period_end=pay_period_end,
+            pay_frequency=pay_frequency,
+            filing_status=filing_status
+        )
 
-    if not data or "features" not in data:
-        return "Unable to fetch alerts or no alerts found."
+        # Call the shared business logic
+        result = calculate_tax_refund_projection(paystub_data)
 
-    if not data["features"]:
-        return "No active alerts for this state."
+        # Format the result as a readable string for Claude to present
+        tax_year = result['assumptions'][0].split(': ')[1]  # Extract year from assumptions
+        output = f"""
+Tax Refund Projection Analysis ({tax_year})
+{'=' * 60}
 
-    alerts = [format_alert(feature) for feature in data["features"]]
-    return "\n---\n".join(alerts)
+PAYSTUB DATA:
+- Gross Pay: ${result['received_data']['gross_pay']:,.2f}
+- Federal Tax Withheld: ${result['received_data']['federal_tax_withheld']:,.2f}
+- Pay Period: {result['received_data']['pay_period_start']} to {result['received_data']['pay_period_end']} ({result['annualization']['pay_period_days']} days)
+- Pay Frequency: {result['received_data']['pay_frequency'].title()}
+- Filing Status: {result['received_data']['filing_status'].replace('_', ' ').title()}
 
+ANNUALIZED PROJECTIONS:
+- Pay Periods Per Year: {result['annualization']['periods_per_year']}
+- Annualized Gross Income: ${result['annualization']['annualized_gross_income']:,.2f}
+- Annualized Federal Withholding: ${result['annualization']['annualized_federal_withholding']:,.2f}
+- Current Withholding Rate: {result['annualization']['effective_withholding_rate_percent']:.2f}%
 
-@mcp.tool()
-async def get_forecast(latitude: float, longitude: float) -> str:
-    """Get weather forecast for a location.
+TAX CALCULATION (2024 IRS):
+- Standard Deduction: ${result['tax_calculation']['standard_deduction']:,.2f}
+- Taxable Income: ${result['tax_calculation']['taxable_income']:,.2f}
+- Federal Tax Owed: ${result['tax_calculation']['federal_tax_owed']:,.2f}
+- Tax Bracket: {result['tax_calculation']['tax_bracket_range']}
+- Marginal Tax Rate: {result['tax_calculation']['marginal_tax_bracket']}
+- Effective Tax Rate: {result['tax_calculation']['effective_tax_rate_percent']:.2f}%
 
-    Args:
-        latitude: Latitude of the location
-        longitude: Longitude of the location
-    """
-    # First get the forecast grid endpoint
-    points_url = f"{NWS_API_BASE}/points/{latitude},{longitude}"
-    points_data = await make_nws_request(points_url)
+{'=' * 60}
+{result['projection']['status']}: {result['projection']['amount']}
+{'=' * 60}
 
-    if not points_data:
-        return "Unable to fetch forecast data for this location."
-
-    # Get the forecast URL from the points response
-    forecast_url = points_data["properties"]["forecast"]
-    forecast_data = await make_nws_request(forecast_url)
-
-    if not forecast_data:
-        return "Unable to fetch detailed forecast."
-
-    # Format the periods into a readable forecast
-    periods = forecast_data["properties"]["periods"]
-    forecasts = []
-    for period in periods[:5]:  # Only show next 5 periods
-        forecast = f"""
-{period['name']}:
-Temperature: {period['temperature']}°{period['temperatureUnit']}
-Wind: {period['windSpeed']} {period['windDirection']}
-Forecast: {period['detailedForecast']}
+ASSUMPTIONS:
 """
-        forecasts.append(forecast)
+        for assumption in result['assumptions']:
+            output += f"• {assumption}\n"
 
-    return "\n---\n".join(forecasts)
+        output += f"\nDISCLAIMER:\n{result['disclaimer']}"
+
+        return output.strip()
+
+    except ValueError as e:
+        return f"Invalid input data: {str(e)}"
+    except Exception as e:
+        return f"Error processing paystub data: {str(e)}"
 
 
 def main():
-    # Initialize and run the server
+    """
+    Run the MCP server using stdio transport for Claude Desktop integration.
+    """
     mcp.run(transport='stdio')
 
 
