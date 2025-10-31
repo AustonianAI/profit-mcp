@@ -90,11 +90,11 @@ async def project_tax_refund_endpoint(request: TaxRefundRequest):
                 "document_type": "paystub",
                 "employer_name": "Acme Corp",
                 "employee_name": "John Doe",
-                "gross_pay": 3000.00,
-                "federal_tax_withheld": 450.00,
-                "pay_period_start": "2024-10-01",
-                "pay_period_end": "2024-10-15",
-                "pay_frequency": "biweekly"
+            "gross_pay": 3000.00,
+            "federal_tax_withheld": 450.00,
+            "pay_period_start": "2024-10-01",
+            "pay_period_end": "2024-10-15",
+            "pay_frequency": "biweekly"
             }]
         }
     """

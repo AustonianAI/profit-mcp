@@ -45,6 +45,18 @@ class Taxpayer(BaseModel):
         description="Whether the spouse is legally blind (only applicable for married_joint)"
     )
 
+    qualifying_children: int = Field(
+        default=0,
+        description="Number of children under age 17 who qualify for the child tax credit",
+        ge=0
+    )
+
+    other_dependents: int = Field(
+        default=0,
+        description="Number of other dependents (not qualifying for child tax credit)",
+        ge=0
+    )
+
     @model_validator(mode='after')
     def validate_spouse_fields(self) -> 'Taxpayer':
         """
@@ -89,19 +101,25 @@ class Taxpayer(BaseModel):
                 {
                     "filing_status": "single",
                     "primary_age_65_or_older": False,
-                    "primary_blind": False
+                    "primary_blind": False,
+                    "qualifying_children": 0,
+                    "other_dependents": 0
                 },
                 {
                     "filing_status": "married_joint",
                     "primary_age_65_or_older": True,
                     "primary_blind": False,
                     "spouse_age_65_or_older": True,
-                    "spouse_blind": False
+                    "spouse_blind": False,
+                    "qualifying_children": 2,
+                    "other_dependents": 0
                 },
                 {
                     "filing_status": "head_of_household",
                     "primary_age_65_or_older": False,
-                    "primary_blind": True
+                    "primary_blind": True,
+                    "qualifying_children": 1,
+                    "other_dependents": 1
                 }
             ]
         }

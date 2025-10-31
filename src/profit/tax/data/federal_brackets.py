@@ -303,6 +303,10 @@ TAX_DATA: Dict[int, Dict[str, Any]] = {
             "age_or_blind_single": 2_000,  # Per characteristic for single/head_of_household
             "age_or_blind_married": 1_600,  # Per person per characteristic for married
         },
+        "tax_credits": {
+            "child_tax_credit": 2_200,  # Per qualifying child under 17
+            "other_dependent_credit": 500,  # Per other dependent
+        },
     },
     2026: {
         "standard_deductions": {
@@ -468,29 +472,33 @@ def get_standard_deduction(taxpayer: 'Taxpayer', year: int = None) -> float:
     # Calculate additional deductions for age/blindness
     additional_deduction = 0
     primary_count, spouse_count = taxpayer.get_additional_deduction_count()
-    
+
     # Determine which rate to use based on filing status
     if filing_status in ["single", "head_of_household"]:
         rate_key = "age_or_blind_single"
         additional_per_characteristic = TAX_DATA[year]["additional_standard_deduction"][rate_key]
         additional_deduction = primary_count * additional_per_characteristic
-        logger.debug(f"Single/HoH additional deduction: {primary_count} characteristics × ${additional_per_characteristic:,.2f} = ${additional_deduction:,.2f}")
+        logger.debug(
+            f"Single/HoH additional deduction: {primary_count} characteristics × ${additional_per_characteristic:,.2f} = ${additional_deduction:,.2f}")
     elif filing_status in ["married_joint", "married_separate"]:
         rate_key = "age_or_blind_married"
         additional_per_characteristic = TAX_DATA[year]["additional_standard_deduction"][rate_key]
-        
+
         if filing_status == "married_joint":
             # For joint filers, add for both primary and spouse
             total_count = primary_count + spouse_count
             additional_deduction = total_count * additional_per_characteristic
-            logger.debug(f"Married joint additional deduction: {total_count} total characteristics (primary: {primary_count}, spouse: {spouse_count}) × ${additional_per_characteristic:,.2f} = ${additional_deduction:,.2f}")
+            logger.debug(
+                f"Married joint additional deduction: {total_count} total characteristics (primary: {primary_count}, spouse: {spouse_count}) × ${additional_per_characteristic:,.2f} = ${additional_deduction:,.2f}")
         else:
             # For married filing separately, only count primary
             additional_deduction = primary_count * additional_per_characteristic
-            logger.debug(f"Married separate additional deduction: {primary_count} characteristics × ${additional_per_characteristic:,.2f} = ${additional_deduction:,.2f}")
+            logger.debug(
+                f"Married separate additional deduction: {primary_count} characteristics × ${additional_per_characteristic:,.2f} = ${additional_deduction:,.2f}")
 
     total_deduction = base_deduction + additional_deduction
-    logger.info(f"Total standard deduction: ${base_deduction:,.2f} (base) + ${additional_deduction:,.2f} (additional) = ${total_deduction:,.2f}")
+    logger.info(
+        f"Total standard deduction: ${base_deduction:,.2f} (base) + ${additional_deduction:,.2f} (additional) = ${total_deduction:,.2f}")
 
     return total_deduction
 

@@ -25,7 +25,7 @@ def calculate_tax_refund_projection(documents: List[Document], taxpayer: Taxpaye
     - Federal income tax liability (including additional deductions for age/blindness)
     - Projected annual withholding
     - Expected refund or amount owed
-    
+
     Supports multiple documents with intelligent aggregation:
     - Multiple paystubs from different sources are summed
     - Multiple paystubs from same employer/employee use only the most recent
@@ -42,20 +42,20 @@ def calculate_tax_refund_projection(documents: List[Document], taxpayer: Taxpaye
     document_result = process_documents(documents)
     annual_gross = document_result["total_annual_gross"]
     annual_federal_withheld = document_result["total_annual_withheld"]
-    
+
     # Log the input data
     logger.info(
         f"Starting tax refund projection: {document_result['document_summary']['total_documents']} document(s), "
         f"filing_status={taxpayer.filing_status}"
     )
-    
+
     # Log taxpayer characteristics
     primary_count, spouse_count = taxpayer.get_additional_deduction_count()
     if primary_count > 0 or spouse_count > 0:
         logger.info(f"Taxpayer qualifications: primary={primary_count}, spouse={spouse_count}")
-    
+
     logger.info(f"Aggregated annual values: gross=${annual_gross:,.2f}, withheld=${annual_federal_withheld:,.2f}")
-    
+
     # Use the tax calculator to get actual projections (auto-detects tax year)
     tax_projection = calculate_tax_projection(
         annual_gross=annual_gross,
@@ -85,7 +85,7 @@ def calculate_tax_refund_projection(documents: List[Document], taxpayer: Taxpaye
             "paystubs_discarded": document_result["paystub_details"]["paystubs_discarded"] if document_result["paystub_details"] else 0,
             "paystub_details": document_result["paystub_details"]["details"] if document_result["paystub_details"] else []
         },
-        
+
         "taxpayer_info": {
             "filing_status": taxpayer.filing_status,
             "primary_age_65_or_older": taxpayer.primary_age_65_or_older,
@@ -102,6 +102,12 @@ def calculate_tax_refund_projection(documents: List[Document], taxpayer: Taxpaye
         "tax_calculation": {
             "standard_deduction": tax_projection["standard_deduction"],
             "taxable_income": tax_projection["taxable_income"],
+            "tax_before_credits": tax_projection.get("tax_before_credits", tax_projection["federal_tax_owed"]),
+            "tax_credits": tax_projection.get("tax_credits", {
+                "child_tax_credit": 0,
+                "other_dependent_credit": 0,
+                "total_credits": 0
+            }),
             "federal_tax_owed": tax_projection["federal_tax_owed"],
             "marginal_tax_bracket": f"{tax_projection['marginal_tax_rate']}%",
             "tax_bracket_range": tax_projection["tax_bracket"],
@@ -119,12 +125,12 @@ def calculate_tax_refund_projection(documents: List[Document], taxpayer: Taxpaye
             f"Filing Status: {_format_filing_status(taxpayer.filing_status)}",
             f"Standard Deduction: ${standard_deduction:,.2f}",
             _format_taxpayer_characteristics(taxpayer),
+            _format_dependent_credits(taxpayer, tax_year),
             f"Documents Processed: {document_result['document_summary']['paystubs']} paystub(s)",
             "Duplicate Handling: For same employer+employee, only most recent paystub used",
             "Income Aggregation: All unique paystubs annualized separately then summed",
             "Tax Calculation: IRS Publication 17, Line 16 worksheet",
             "Deductions: Standard deduction only (no itemized deductions)",
-            "Credits: Not included in this basic projection",
             "State/Local Taxes: Not included",
             "Additional Income: Not included (only W-2 wage income)",
         ],
@@ -163,19 +169,52 @@ def _format_taxpayer_characteristics(taxpayer: Taxpayer) -> str:
         Formatted string describing taxpayer characteristics
     """
     characteristics = []
-    
+
     if taxpayer.primary_age_65_or_older:
         characteristics.append("Primary taxpayer is 65 or older")
     if taxpayer.primary_blind:
         characteristics.append("Primary taxpayer is blind")
-    
+
     if taxpayer.filing_status == "married_joint":
         if taxpayer.spouse_age_65_or_older:
             characteristics.append("Spouse is 65 or older")
         if taxpayer.spouse_blind:
             characteristics.append("Spouse is blind")
-    
+
     if characteristics:
         return "Taxpayer Characteristics: " + ", ".join(characteristics)
     else:
         return "Taxpayer Characteristics: None (using standard deduction only)"
+
+
+def _format_dependent_credits(taxpayer: Taxpayer, year: int) -> str:
+    """
+    Format dependent tax credits for display in assumptions.
+
+    Args:
+        taxpayer: Taxpayer object
+        year: Tax year
+
+    Returns:
+        Formatted string describing dependent tax credits
+    """
+    from profit.tax.data.federal_brackets import TAX_DATA
+
+    tax_data = TAX_DATA.get(year, {})
+    credits = tax_data.get("tax_credits", {})
+
+    child_credit = credits.get("child_tax_credit", 0)
+    other_credit = credits.get("other_dependent_credit", 0)
+
+    parts = []
+    if taxpayer.qualifying_children > 0:
+        parts.append(
+            f"{taxpayer.qualifying_children} qualifying child(ren) × ${child_credit:,.0f} = ${taxpayer.qualifying_children * child_credit:,.0f}")
+    if taxpayer.other_dependents > 0:
+        parts.append(
+            f"{taxpayer.other_dependents} other dependent(s) × ${other_credit:,.0f} = ${taxpayer.other_dependents * other_credit:,.0f}")
+
+    if parts:
+        return "Tax Credits: " + ", ".join(parts)
+    else:
+        return "Tax Credits: None claimed"

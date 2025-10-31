@@ -38,6 +38,8 @@ async def project_tax_refund(
             - primary_blind (bool, optional): Whether primary taxpayer is legally blind (default: False)
             - spouse_age_65_or_older (bool, optional): Whether spouse is 65+ (only for married_joint, default: False)
             - spouse_blind (bool, optional): Whether spouse is legally blind (only for married_joint, default: False)
+            - qualifying_children (int, optional): Number of children under 17 qualifying for child tax credit (default: 0)
+            - other_dependents (int, optional): Number of other dependents (default: 0)
 
         documents: List of document dictionaries. Each paystub document should contain:
             - document_type (str): "paystub"
@@ -55,7 +57,7 @@ async def project_tax_refund(
     Example:
         User says: "I got my paystub from Acme Corp. Gross pay is $5000, federal tax withheld is $750,
                     pay period is Oct 1-15, 2024, and I'm paid biweekly. I'm married filing jointly,
-                    and both my spouse and I are over 65 and blind."
+                    both my spouse and I are over 65 and blind, and we have 2 young children."
 
         You should extract the information and call:
         project_tax_refund(
@@ -64,7 +66,9 @@ async def project_tax_refund(
                 "primary_age_65_or_older": true,
                 "primary_blind": true,
                 "spouse_age_65_or_older": true,
-                "spouse_blind": true
+                "spouse_blind": true,
+                "qualifying_children": 2,
+                "other_dependents": 0
             },
             documents=[{
                 "document_type": "paystub",
@@ -139,6 +143,13 @@ TAXPAYER INFORMATION:
 - Spouse Age 65+: {'Yes' if result['taxpayer_info']['spouse_age_65_or_older'] else 'No'}
 - Spouse Blind: {'Yes' if result['taxpayer_info']['spouse_blind'] else 'No'}"""
 
+        # Add dependent information
+        taxpayer_obj = Taxpayer(**result['taxpayer_info'])
+        if taxpayer_obj.qualifying_children > 0 or taxpayer_obj.other_dependents > 0:
+            output += f"""
+- Qualifying Children: {taxpayer_obj.qualifying_children}
+- Other Dependents: {taxpayer_obj.other_dependents}"""
+
         output += f"""
 
 INCOME SUMMARY:
@@ -148,7 +159,14 @@ INCOME SUMMARY:
 TAX CALCULATION ({tax_year} IRS):
 - Standard Deduction: ${result['tax_calculation']['standard_deduction']:,.2f}
 - Taxable Income: ${result['tax_calculation']['taxable_income']:,.2f}
-- Federal Tax Owed: ${result['tax_calculation']['federal_tax_owed']:,.2f}
+- Tax Before Credits: ${result['tax_calculation']['tax_before_credits']:,.2f}
+
+💰 TAX CREDITS APPLIED:
+- Child Tax Credit: ${result['tax_calculation']['tax_credits']['child_tax_credit']:,.2f}
+- Other Dependent Credit: ${result['tax_calculation']['tax_credits']['other_dependent_credit']:,.2f}
+- Total Credits: ${result['tax_calculation']['tax_credits']['total_credits']:,.2f}
+
+- Federal Tax Owed (After Credits): ${result['tax_calculation']['federal_tax_owed']:,.2f}
 - Tax Bracket: {result['tax_calculation']['tax_bracket_range']}
 - Marginal Tax Rate: {result['tax_calculation']['marginal_tax_bracket']}
 - Effective Tax Rate: {result['tax_calculation']['effective_tax_rate_percent']:.2f}%

@@ -147,13 +147,37 @@ def calculate_tax_projection(
         logger.info(
             f"Taxpayer characteristics: primary_qualifications={primary_count}, spouse_qualifications={spouse_count}")
 
+    # Log dependents if any
+    if taxpayer.qualifying_children > 0 or taxpayer.other_dependents > 0:
+        logger.info(
+            f"Dependents: qualifying_children={taxpayer.qualifying_children}, other_dependents={taxpayer.other_dependents}")
+
     # Calculate taxable income
     standard_deduction = get_standard_deduction(taxpayer, year)
     taxable_income = calculate_taxable_income(annual_gross, taxpayer, year)
 
-    # Calculate federal tax
+    # Calculate federal tax before credits
     tax_result = calculate_federal_tax(taxable_income, taxpayer, year)
-    tax_owed = tax_result["tax_owed"]
+    tax_before_credits = tax_result["tax_owed"]
+
+    # Apply tax credits
+    from profit.tax.data.federal_brackets import TAX_DATA
+    tax_data = TAX_DATA.get(year, {})
+    credits = tax_data.get("tax_credits", {})
+
+    child_tax_credit_per_child = credits.get("child_tax_credit", 0)
+    other_dependent_credit_per_dependent = credits.get("other_dependent_credit", 0)
+
+    total_child_tax_credit = taxpayer.qualifying_children * child_tax_credit_per_child
+    total_other_dependent_credit = taxpayer.other_dependents * other_dependent_credit_per_dependent
+    total_credits = total_child_tax_credit + total_other_dependent_credit
+
+    if total_credits > 0:
+        logger.info(
+            f"Tax credits: child_tax_credit=${total_child_tax_credit:,.2f}, other_dependent_credit=${total_other_dependent_credit:,.2f}, total=${total_credits:,.2f}")
+
+    # Tax owed after credits (cannot go below zero for non-refundable portion)
+    tax_owed = max(0, tax_before_credits - total_credits)
 
     # Calculate refund or amount owed
     # Positive = refund, Negative = owed
@@ -162,12 +186,19 @@ def calculate_tax_projection(
     # Calculate effective tax rate (actual tax / gross income)
     effective_rate = (tax_owed / annual_gross * 100) if annual_gross > 0 else 0
 
-    logger.info(f"Tax projection complete: tax_owed=${tax_owed:,.2f}, refund_or_owed=${refund_or_owed:,.2f}")
+    logger.info(
+        f"Tax projection complete: tax_before_credits=${tax_before_credits:,.2f}, tax_after_credits=${tax_owed:,.2f}, refund_or_owed=${refund_or_owed:,.2f}")
 
     return {
         "annual_gross_income": round(annual_gross, 2),
         "standard_deduction": round(standard_deduction, 2),
         "taxable_income": round(taxable_income, 2),
+        "tax_before_credits": round(tax_before_credits, 2),
+        "tax_credits": {
+            "child_tax_credit": round(total_child_tax_credit, 2),
+            "other_dependent_credit": round(total_other_dependent_credit, 2),
+            "total_credits": round(total_credits, 2),
+        },
         "federal_tax_owed": round(tax_owed, 2),
         "total_withheld": round(annual_withheld, 2),
         "refund_or_owed": round(refund_or_owed, 2),
