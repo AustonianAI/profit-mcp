@@ -5,8 +5,15 @@ Year-based structure for easy replication across tax years.
 Based on IRS Publication 17 and Form 1040 instructions.
 """
 
-from typing import Dict, List, Any
+from typing import Dict, List, Any, TYPE_CHECKING
 from datetime import datetime
+import logging
+
+if TYPE_CHECKING:
+    from profit.models.taxpayer import Taxpayer
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 
 
 def calculate_bracket_subtraction(brackets_data: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -238,6 +245,10 @@ TAX_DATA: Dict[int, Dict[str, Any]] = {
                 },
             ],
         },
+        "additional_standard_deduction": {
+            "age_or_blind_single": 1_950,  # Per characteristic for single/head_of_household
+            "age_or_blind_married": 1_550,  # Per person per characteristic for married
+        },
     },
     2025: {
         "standard_deductions": {
@@ -288,6 +299,10 @@ TAX_DATA: Dict[int, Dict[str, Any]] = {
                 {"min": 626_350, "max": float("inf"), "rate": 0.37},
             ]),
         },
+        "additional_standard_deduction": {
+            "age_or_blind_single": 2_000,  # Per characteristic for single/head_of_household
+            "age_or_blind_married": 1_600,  # Per person per characteristic for married
+        },
     },
     2026: {
         "standard_deductions": {
@@ -337,6 +352,10 @@ TAX_DATA: Dict[int, Dict[str, Any]] = {
                 {"min": 256_200, "max": 640_600, "rate": 0.35},
                 {"min": 640_600, "max": float("inf"), "rate": 0.37},
             ]),
+        },
+        "additional_standard_deduction": {
+            "age_or_blind_single": 2_000,  # Per characteristic for single/head_of_household
+            "age_or_blind_married": 1_600,  # Per person per characteristic for married
         },
     }
 }
@@ -401,35 +420,79 @@ def get_tax_brackets(filing_status: str, year: int = None) -> List[Dict[str, Any
     return TAX_DATA[year]["brackets"][filing_status]
 
 
-def get_standard_deduction(filing_status: str, year: int = None) -> float:
+def get_standard_deduction(taxpayer: 'Taxpayer', year: int = None) -> float:
     """
-    Get standard deduction for a specific filing status and year.
+    Get standard deduction for a taxpayer, including additional amounts for age and blindness.
+
+    Calculates the total standard deduction by:
+    1. Getting the base standard deduction for filing status
+    2. Adding additional deduction amounts for taxpayer characteristics:
+       - Age 65 or older
+       - Legally blind
+       - Applies to both primary taxpayer and spouse (if married_joint)
 
     Args:
-        filing_status: One of "single", "married_joint", "married_separate", "head_of_household"
+        taxpayer: Taxpayer object containing filing status and characteristics
         year: Tax year (default: auto-detect based on current date)
 
     Returns:
-        Standard deduction amount
+        Total standard deduction amount
 
     Raises:
         ValueError: If year or filing status not found
     """
     if year is None:
         year = get_current_tax_year()
+        logger.info(f"Standard Deduction Lookup: Year not provided, auto-detected year: {year}")
+    else:
+        logger.info(f"Standard Deduction Lookup: Using provided year: {year}")
 
     if year not in TAX_DATA:
         # Fall back to most recent year available
         available_years = sorted(TAX_DATA.keys())
         if year > available_years[-1]:
             year = available_years[-1]
+            logger.warning(f"Tax data for requested year not available, using {year}")
         else:
             raise ValueError(f"Tax data not available for year {year}")
 
+    filing_status = taxpayer.filing_status
     if filing_status not in TAX_DATA[year]["standard_deductions"]:
+        logger.error(f"Invalid filing status: {filing_status}")
         raise ValueError(f"Invalid filing status: {filing_status}")
 
-    return TAX_DATA[year]["standard_deductions"][filing_status]
+    # Get base standard deduction
+    base_deduction = TAX_DATA[year]["standard_deductions"][filing_status]
+    logger.debug(f"Base standard deduction for {filing_status}: ${base_deduction:,.2f}")
+
+    # Calculate additional deductions for age/blindness
+    additional_deduction = 0
+    primary_count, spouse_count = taxpayer.get_additional_deduction_count()
+    
+    # Determine which rate to use based on filing status
+    if filing_status in ["single", "head_of_household"]:
+        rate_key = "age_or_blind_single"
+        additional_per_characteristic = TAX_DATA[year]["additional_standard_deduction"][rate_key]
+        additional_deduction = primary_count * additional_per_characteristic
+        logger.debug(f"Single/HoH additional deduction: {primary_count} characteristics × ${additional_per_characteristic:,.2f} = ${additional_deduction:,.2f}")
+    elif filing_status in ["married_joint", "married_separate"]:
+        rate_key = "age_or_blind_married"
+        additional_per_characteristic = TAX_DATA[year]["additional_standard_deduction"][rate_key]
+        
+        if filing_status == "married_joint":
+            # For joint filers, add for both primary and spouse
+            total_count = primary_count + spouse_count
+            additional_deduction = total_count * additional_per_characteristic
+            logger.debug(f"Married joint additional deduction: {total_count} total characteristics (primary: {primary_count}, spouse: {spouse_count}) × ${additional_per_characteristic:,.2f} = ${additional_deduction:,.2f}")
+        else:
+            # For married filing separately, only count primary
+            additional_deduction = primary_count * additional_per_characteristic
+            logger.debug(f"Married separate additional deduction: {primary_count} characteristics × ${additional_per_characteristic:,.2f} = ${additional_deduction:,.2f}")
+
+    total_deduction = base_deduction + additional_deduction
+    logger.info(f"Total standard deduction: ${base_deduction:,.2f} (base) + ${additional_deduction:,.2f} (additional) = ${total_deduction:,.2f}")
+
+    return total_deduction
 
 
 def get_available_years() -> List[int]:

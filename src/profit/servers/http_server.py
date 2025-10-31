@@ -5,7 +5,7 @@ Provides REST API endpoints for financial analysis and tax projections.
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
-from profit.models.paystub import PaystubData
+from profit.models.taxpayer import TaxRefundRequest
 from profit.finance.projections import calculate_tax_refund_projection
 import uvicorn
 import logging
@@ -57,58 +57,81 @@ async def health_check():
 
 
 @app.post("/api/project-tax-refund")
-async def project_tax_refund_endpoint(paystub: PaystubData):
+async def project_tax_refund_endpoint(request: TaxRefundRequest):
     """
-    Calculate tax refund projection based on paystub data.
+    Calculate tax refund projection based on financial documents and taxpayer data.
 
-    This endpoint accepts paystub information and returns a tax refund projection
-    including annualized income calculations and effective tax rates.
+    This endpoint accepts financial documents (paystubs, W-2s, etc.) and taxpayer characteristics,
+    then returns a tax refund projection including annualized income calculations,
+    effective tax rates, and additional deductions for age/blindness.
+    
+    Supports multiple documents with intelligent processing:
+    - Multiple paystubs from different employers/employees are summed
+    - Multiple paystubs from same employer+employee use only the most recent
 
     Args:
-        paystub: PaystubData model containing paystub information
+        request: TaxRefundRequest containing taxpayer and documents (list of financial documents)
 
     Returns:
         JSON response with tax refund projection analysis
 
     Raises:
-        HTTPException: If there's an error processing the paystub data
+        HTTPException: If there's an error processing the request data
 
     Example:
         POST /api/project-tax-refund
         {
-            "gross_pay": 3000.00,
-            "federal_tax_withheld": 450.00,
-            "pay_period_start": "2024-10-01",
-            "pay_period_end": "2024-10-15",
-            "pay_frequency": "biweekly",
-            "filing_status": "single"
+            "taxpayer": {
+                "filing_status": "married_joint",
+                "primary_age_65_or_older": true,
+                "spouse_age_65_or_older": true
+            },
+            "documents": [{
+                "document_type": "paystub",
+                "employer_name": "Acme Corp",
+                "employee_name": "John Doe",
+                "gross_pay": 3000.00,
+                "federal_tax_withheld": 450.00,
+                "pay_period_start": "2024-10-01",
+                "pay_period_end": "2024-10-15",
+                "pay_frequency": "biweekly"
+            }]
         }
     """
+    taxpayer = request.taxpayer
+    documents = request.documents
+    
     logger.info(
-        f"Received tax refund request: gross_pay=${paystub.gross_pay}, "
-        f"filing_status={paystub.filing_status}, frequency={paystub.pay_frequency}"
+        f"Received tax refund request: {len(documents)} document(s), "
+        f"filing_status={taxpayer.filing_status}"
     )
-
+    
+    # Log taxpayer characteristics
+    primary_count, spouse_count = taxpayer.get_additional_deduction_count()
+    if primary_count > 0 or spouse_count > 0:
+        logger.info(f"Taxpayer characteristics: primary_qualifications={primary_count}, spouse_qualifications={spouse_count}")
+    
     try:
         # Call the shared business logic
-        result = calculate_tax_refund_projection(paystub)
+        result = calculate_tax_refund_projection(documents, taxpayer)
         logger.info(
             f"Tax refund calculation successful: {result['projection']['status']} "
-            f"{result['projection']['amount']}"
+            f"{result['projection']['amount']} "
+            f"({result['document_processing']['paystubs_processed']} paystub(s) processed)"
         )
         return JSONResponse(content=result, status_code=200)
 
     except ValueError as e:
-        logger.error(f"Invalid paystub data: {str(e)}")
+        logger.error(f"Invalid request data: {str(e)}")
         raise HTTPException(
             status_code=400,
-            detail=f"Invalid paystub data: {str(e)}"
+            detail=f"Invalid request data: {str(e)}"
         )
     except Exception as e:
-        logger.error(f"Error processing paystub data: {str(e)}", exc_info=True)
+        logger.error(f"Error processing request: {str(e)}", exc_info=True)
         raise HTTPException(
             status_code=500,
-            detail=f"Error processing paystub data: {str(e)}"
+            detail=f"Error processing request: {str(e)}"
         )
 
 

@@ -1,0 +1,139 @@
+# Profit Server Synchronization Rules
+
+## Critical: HTTP and MCP Server Parity
+
+**MANDATORY**: The HTTP API server (`src/profit/servers/http_server.py`) and MCP server (`src/profit/servers/mcp_server.py`) MUST remain synchronized at all times.
+
+### When Modifying HTTP Server
+
+If you modify `http_server.py`, you MUST immediately make equivalent changes to `mcp_server.py`:
+
+1. **New Endpoints** → Create equivalent MCP tool
+2. **Parameter Changes** → Update both servers' parameters identically
+3. **Model Changes** → Both servers must use the same Pydantic models
+4. **Response Format** → Keep output structures consistent
+5. **Validation Rules** → Apply identical validation in both servers
+
+### When Modifying MCP Server
+
+If you modify `mcp_server.py`, you MUST immediately make equivalent changes to `http_server.py`:
+
+1. **New Tools** → Create equivalent HTTP endpoint
+2. **Parameter Changes** → Update both servers' parameters identically
+3. **Model Changes** → Both servers must use the same Pydantic models
+4. **Response Format** → Keep output structures consistent
+5. **Validation Rules** → Apply identical validation in both servers
+
+### Shared Architecture Requirements
+
+Both servers MUST:
+
+- Use the same Pydantic models from `src/profit/models/`
+- Call the same business logic functions from `src/profit/finance/` and `src/profit/tax/`
+- NEVER duplicate calculation logic
+- Accept the same parameter structure (HTTP: JSON, MCP: Dict → both to Pydantic)
+- Produce identical calculation results
+- Have matching docstrings and examples
+
+### Parameter Structure Standard
+
+Both servers use this structure:
+
+**HTTP Server (FastAPI endpoint)**:
+
+```python
+@app.post("/api/project-tax-refund")
+async def project_tax_refund_endpoint(request: TaxRefundRequest):
+    taxpayer = request.taxpayer
+    documents = request.documents
+    result = calculate_tax_refund_projection(documents, taxpayer)
+    return JSONResponse(content=result, status_code=200)
+```
+
+**MCP Server (FastMCP tool)**:
+
+```python
+@mcp.tool()
+async def project_tax_refund(
+    taxpayer: Dict[str, Any],
+    documents: List[Dict[str, Any]]
+) -> str:
+    parsed_documents = []
+    for doc_dict in documents:
+        if doc_dict.get("document_type") == "paystub":
+            parsed_documents.append(PaystubDocument(**doc_dict))
+    
+    request = TaxRefundRequest(
+        taxpayer=Taxpayer(**taxpayer),
+        documents=parsed_documents
+    )
+    result = calculate_tax_refund_projection(request.documents, request.taxpayer)
+    return format_result(result)
+```
+
+### Verification Protocol
+
+After ANY changes to either server, you MUST:
+
+1. Run `make sync-test` to verify synchronization
+2. Test both servers with identical inputs
+3. Verify outputs are identical
+4. Update docstrings in both files if parameters changed
+
+### Code Organization
+
+- **Models**: `src/profit/models/` - Shared Pydantic models
+- **Business Logic**: `src/profit/finance/`, `src/profit/tax/` - Shared calculations
+- **HTTP Server**: `src/profit/servers/http_server.py` - FastAPI REST endpoints
+- **MCP Server**: `src/profit/servers/mcp_server.py` - FastMCP tools for Claude Desktop
+- **Tests**: `test_server_sync.py` - Validates synchronization
+
+### Never Do This ❌
+
+- Add calculation logic directly in server files
+- Use different parameter names in HTTP vs MCP
+- Return different data structures from the two servers
+- Skip the synchronization verification step
+- Forget to update both servers when changing models
+
+### Always Do This ✅
+
+- Keep business logic in shared modules
+- Use identical Pydantic models in both servers
+- Run `make sync-test` after changes
+- Update both servers simultaneously
+- Document changes in both server files
+
+### Example Change Workflow
+
+When adding a new feature:
+
+1. **Create/update shared models** in `src/profit/models/`
+2. **Implement business logic** in `src/profit/finance/` or `src/profit/tax/`
+3. **Update HTTP server**:
+   - Add/modify endpoint
+   - Use shared models and logic
+   - Update docstrings
+4. **Update MCP server** (immediately after HTTP):
+   - Add/modify tool with same parameters
+   - Use same shared models and logic
+   - Update docstrings to match HTTP
+5. **Verify synchronization**:
+   - Run `make sync-test`
+   - Test both servers manually
+   - Confirm identical outputs
+
+### Testing Commands
+
+- `make sync-test` - Run synchronization test suite
+- `make dev` - Start HTTP server for testing
+- `make mcp` - Test MCP server standalone
+- `make both` - Run both servers simultaneously
+
+### Related Documentation
+
+See `SERVER_SYNC_GUIDE.md` for detailed synchronization guidelines.
+
+---
+
+**REMINDER**: These two servers are different interfaces to the same financial calculation engine. They must ALWAYS produce identical results for identical inputs. If you change one, you MUST change the other.

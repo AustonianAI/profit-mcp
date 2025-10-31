@@ -3,13 +3,20 @@ Federal Income Tax Calculator.
 Implements IRS Line 16 tax computation using progressive tax brackets.
 """
 
-from typing import Dict, Any, Tuple
+from typing import Dict, Any, Tuple, TYPE_CHECKING
 from profit.tax.data.federal_brackets import get_tax_brackets, get_standard_deduction, get_current_tax_year
+import logging
+
+if TYPE_CHECKING:
+    from profit.models.taxpayer import Taxpayer
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 
 
 def calculate_taxable_income(
     gross_income: float,
-    filing_status: str,
+    taxpayer: 'Taxpayer',
     year: int = None
 ) -> float:
     """
@@ -17,7 +24,7 @@ def calculate_taxable_income(
 
     Args:
         gross_income: Annual gross income
-        filing_status: Filing status for standard deduction lookup
+        taxpayer: Taxpayer object containing filing status and characteristics
         year: Tax year (default: auto-detect based on current date)
 
     Returns:
@@ -26,16 +33,24 @@ def calculate_taxable_income(
     if year is None:
         year = get_current_tax_year()
 
-    standard_deduction = get_standard_deduction(filing_status, year)
+    logger.info(
+        f"Calculating Taxable Income: gross_income=${gross_income:,.2f}, filing_status='{taxpayer.filing_status}', year={year}")
+    standard_deduction = get_standard_deduction(taxpayer, year)
+    logger.debug(f"Retrieved standard deduction: ${standard_deduction:,.2f}")
     taxable_income = gross_income - standard_deduction
+    logger.info(
+        f"Taxable Income Calculation: ${gross_income:,.2f} - ${standard_deduction:,.2f} = ${taxable_income:,.2f}")
 
-    # Taxable income cannot be negative
-    return max(0, taxable_income)
+    final_taxable = max(0, taxable_income)
+    if final_taxable == 0 and taxable_income < 0:
+        logger.info(f"Taxable income was negative (${taxable_income:,.2f}), setting to $0.00")
+
+    return final_taxable
 
 
 def calculate_federal_tax(
     taxable_income: float,
-    filing_status: str,
+    taxpayer: 'Taxpayer',
     year: int = None
 ) -> Dict[str, Any]:
     """
@@ -46,7 +61,7 @@ def calculate_federal_tax(
 
     Args:
         taxable_income: Income after deductions
-        filing_status: Filing status for bracket lookup
+        taxpayer: Taxpayer object containing filing status
         year: Tax year (default: auto-detect based on current date)
 
     Returns:
@@ -59,12 +74,14 @@ def calculate_federal_tax(
         year = get_current_tax_year()
 
     if taxable_income <= 0:
+        logger.info("Taxable income is zero or negative, no tax owed")
         return {
             "tax_owed": 0.0,
             "bracket_used": "Below taxable threshold",
             "marginal_rate": 0.0,
         }
 
+    filing_status = taxpayer.filing_status
     brackets = get_tax_brackets(filing_status, year)
 
     # Find the appropriate bracket
@@ -93,7 +110,7 @@ def calculate_federal_tax(
 def calculate_tax_projection(
     annual_gross: float,
     annual_withheld: float,
-    filing_status: str,
+    taxpayer: 'Taxpayer',
     year: int = None
 ) -> Dict[str, Any]:
     """
@@ -102,7 +119,7 @@ def calculate_tax_projection(
     Args:
         annual_gross: Annualized gross income
         annual_withheld: Annualized federal tax withheld
-        filing_status: Filing status
+        taxpayer: Taxpayer object containing filing status and characteristics
         year: Tax year (default: auto-detect based on current date)
 
     Returns:
@@ -121,12 +138,21 @@ def calculate_tax_projection(
     if year is None:
         year = get_current_tax_year()
 
+    logger.info(
+        f"Starting tax projection: annual_gross=${annual_gross:,.2f}, annual_withheld=${annual_withheld:,.2f}, filing_status={taxpayer.filing_status}, year={year}")
+
+    # Get taxpayer characteristics for logging
+    primary_count, spouse_count = taxpayer.get_additional_deduction_count()
+    if primary_count > 0 or spouse_count > 0:
+        logger.info(
+            f"Taxpayer characteristics: primary_qualifications={primary_count}, spouse_qualifications={spouse_count}")
+
     # Calculate taxable income
-    standard_deduction = get_standard_deduction(filing_status, year)
-    taxable_income = calculate_taxable_income(annual_gross, filing_status, year)
+    standard_deduction = get_standard_deduction(taxpayer, year)
+    taxable_income = calculate_taxable_income(annual_gross, taxpayer, year)
 
     # Calculate federal tax
-    tax_result = calculate_federal_tax(taxable_income, filing_status, year)
+    tax_result = calculate_federal_tax(taxable_income, taxpayer, year)
     tax_owed = tax_result["tax_owed"]
 
     # Calculate refund or amount owed
@@ -135,6 +161,8 @@ def calculate_tax_projection(
 
     # Calculate effective tax rate (actual tax / gross income)
     effective_rate = (tax_owed / annual_gross * 100) if annual_gross > 0 else 0
+
+    logger.info(f"Tax projection complete: tax_owed=${tax_owed:,.2f}, refund_or_owed=${refund_or_owed:,.2f}")
 
     return {
         "annual_gross_income": round(annual_gross, 2),

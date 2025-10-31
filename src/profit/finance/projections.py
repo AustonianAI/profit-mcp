@@ -3,7 +3,11 @@ Core financial analysis and calculation functions.
 Shared business logic used by both MCP and HTTP interfaces.
 """
 
-from profit.models.paystub import PaystubData
+from typing import List
+from profit.models.document import Document
+from profit.models.paystub import PaystubDocument
+from profit.models.taxpayer import Taxpayer
+from profit.finance.document_processor import process_documents
 from datetime import datetime
 from profit.tax.calculators.federal_income_tax import calculate_tax_projection, format_refund_status
 from profit.tax.data.federal_brackets import get_standard_deduction
@@ -13,57 +17,50 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 
 
-def calculate_tax_refund_projection(paystub_data: PaystubData) -> dict:
+def calculate_tax_refund_projection(documents: List[Document], taxpayer: Taxpayer) -> dict:
     """
-    Calculate a tax refund projection based on paystub data.
+    Calculate a tax refund projection based on financial documents and taxpayer information.
 
-    Uses 2024 IRS tax brackets and standard deductions to calculate:
-    - Federal income tax liability
+    Uses current year IRS tax brackets and standard deductions to calculate:
+    - Federal income tax liability (including additional deductions for age/blindness)
     - Projected annual withholding
     - Expected refund or amount owed
+    
+    Supports multiple documents with intelligent aggregation:
+    - Multiple paystubs from different sources are summed
+    - Multiple paystubs from same employer/employee use only the most recent
 
     Args:
-        paystub_data: PaystubData model containing paystub information
+        documents: List of Document objects (paystubs, W-2s, etc.)
+        taxpayer: Taxpayer model containing filing status and characteristics
 
     Returns:
         Dictionary containing the complete tax analysis
     """
 
-    # Calculate some basic derived values
-    pay_period_days = _calculate_days_between(
-        paystub_data.pay_period_start,
-        paystub_data.pay_period_end
-    )
-
-    # Calculate annualized values based on pay frequency
-    periods_per_year = {
-        "weekly": 52,
-        "biweekly": 26,
-        "semi-monthly": 24,
-        "monthly": 12
-    }
-
-    periods = periods_per_year[paystub_data.pay_frequency]
-    annual_gross = paystub_data.gross_pay * periods
-    annual_federal_withheld = paystub_data.federal_tax_withheld * periods
-
-    # Calculate effective withholding rate
-    effective_withholding_rate = (
-        paystub_data.federal_tax_withheld / paystub_data.gross_pay * 100
-    ) if paystub_data.gross_pay > 0 else 0
-
+    # Process all documents to extract income and withholding
+    document_result = process_documents(documents)
+    annual_gross = document_result["total_annual_gross"]
+    annual_federal_withheld = document_result["total_annual_withheld"]
+    
     # Log the input data
     logger.info(
-        f"Starting tax refund projection for paystub: gross_pay=${paystub_data.gross_pay}, "
-        f"frequency={paystub_data.pay_frequency}, filing_status={paystub_data.filing_status}"
+        f"Starting tax refund projection: {document_result['document_summary']['total_documents']} document(s), "
+        f"filing_status={taxpayer.filing_status}"
     )
-    logger.info(f"Annualized values: gross=${annual_gross:,.2f}, withheld=${annual_federal_withheld:,.2f}")
-
+    
+    # Log taxpayer characteristics
+    primary_count, spouse_count = taxpayer.get_additional_deduction_count()
+    if primary_count > 0 or spouse_count > 0:
+        logger.info(f"Taxpayer qualifications: primary={primary_count}, spouse={spouse_count}")
+    
+    logger.info(f"Aggregated annual values: gross=${annual_gross:,.2f}, withheld=${annual_federal_withheld:,.2f}")
+    
     # Use the tax calculator to get actual projections (auto-detects tax year)
     tax_projection = calculate_tax_projection(
         annual_gross=annual_gross,
         annual_withheld=annual_federal_withheld,
-        filing_status=paystub_data.filing_status
+        taxpayer=taxpayer
     )
 
     # Get the tax year that was used
@@ -73,29 +70,33 @@ def calculate_tax_refund_projection(paystub_data: PaystubData) -> dict:
     # Format the refund/owed status
     status_label, status_amount = format_refund_status(tax_projection["refund_or_owed"])
 
-    # Get standard deduction for reference
-    standard_deduction = get_standard_deduction(paystub_data.filing_status, tax_year)
+    # Get standard deduction for reference (already calculated in tax_projection but useful for clarity)
+    standard_deduction = tax_projection["standard_deduction"]
 
     # Build comprehensive response
     return {
         "status": "success",
         "message": f"Tax refund projection calculated using {tax_year} IRS tax brackets",
 
-        "received_data": {
-            "gross_pay": paystub_data.gross_pay,
-            "federal_tax_withheld": paystub_data.federal_tax_withheld,
-            "pay_period_start": paystub_data.pay_period_start,
-            "pay_period_end": paystub_data.pay_period_end,
-            "pay_frequency": paystub_data.pay_frequency,
-            "filing_status": paystub_data.filing_status,
+        "document_processing": {
+            "total_documents_submitted": document_result["document_summary"]["total_documents"],
+            "paystubs_submitted": document_result["document_summary"]["paystubs"],
+            "paystubs_processed": document_result["paystub_details"]["paystubs_processed"] if document_result["paystub_details"] else 0,
+            "paystubs_discarded": document_result["paystub_details"]["paystubs_discarded"] if document_result["paystub_details"] else 0,
+            "paystub_details": document_result["paystub_details"]["details"] if document_result["paystub_details"] else []
+        },
+        
+        "taxpayer_info": {
+            "filing_status": taxpayer.filing_status,
+            "primary_age_65_or_older": taxpayer.primary_age_65_or_older,
+            "primary_blind": taxpayer.primary_blind,
+            "spouse_age_65_or_older": taxpayer.spouse_age_65_or_older,
+            "spouse_blind": taxpayer.spouse_blind,
         },
 
-        "annualization": {
-            "pay_period_days": pay_period_days,
-            "periods_per_year": periods,
-            "annualized_gross_income": tax_projection["annual_gross_income"],
-            "annualized_federal_withholding": tax_projection["total_withheld"],
-            "effective_withholding_rate_percent": round(effective_withholding_rate, 2),
+        "income_summary": {
+            "total_annualized_gross": tax_projection["annual_gross_income"],
+            "total_annualized_withholding": tax_projection["total_withheld"],
         },
 
         "tax_calculation": {
@@ -115,9 +116,12 @@ def calculate_tax_refund_projection(paystub_data: PaystubData) -> dict:
 
         "assumptions": [
             f"Tax Year: {tax_year}",
-            f"Filing Status: {_format_filing_status(paystub_data.filing_status)}",
+            f"Filing Status: {_format_filing_status(taxpayer.filing_status)}",
             f"Standard Deduction: ${standard_deduction:,.2f}",
-            f"Income Annualization: Based on {paystub_data.pay_frequency} pay frequency ({periods} periods/year)",
+            _format_taxpayer_characteristics(taxpayer),
+            f"Documents Processed: {document_result['document_summary']['paystubs']} paystub(s)",
+            "Duplicate Handling: For same employer+employee, only most recent paystub used",
+            "Income Aggregation: All unique paystubs annualized separately then summed",
             "Tax Calculation: IRS Publication 17, Line 16 worksheet",
             "Deductions: Standard deduction only (no itemized deductions)",
             "Credits: Not included in this basic projection",
@@ -127,22 +131,6 @@ def calculate_tax_refund_projection(paystub_data: PaystubData) -> dict:
 
         "disclaimer": "This is a projection based on current paystub data. Actual tax liability may differ based on additional income, deductions, credits, and life changes throughout the year. Consult a tax professional for personalized advice."
     }
-
-
-def _calculate_days_between(start_date: str, end_date: str) -> int:
-    """
-    Calculate the number of days between two dates.
-
-    Args:
-        start_date: Date string in YYYY-MM-DD format
-        end_date: Date string in YYYY-MM-DD format
-
-    Returns:
-        Number of days between the dates (inclusive)
-    """
-    start = datetime.strptime(start_date, "%Y-%m-%d")
-    end = datetime.strptime(end_date, "%Y-%m-%d")
-    return (end - start).days + 1
 
 
 def _format_filing_status(filing_status: str) -> str:
@@ -162,3 +150,32 @@ def _format_filing_status(filing_status: str) -> str:
         "head_of_household": "Head of Household",
     }
     return status_map.get(filing_status, filing_status)
+
+
+def _format_taxpayer_characteristics(taxpayer: Taxpayer) -> str:
+    """
+    Format taxpayer characteristics for display in assumptions.
+
+    Args:
+        taxpayer: Taxpayer object
+
+    Returns:
+        Formatted string describing taxpayer characteristics
+    """
+    characteristics = []
+    
+    if taxpayer.primary_age_65_or_older:
+        characteristics.append("Primary taxpayer is 65 or older")
+    if taxpayer.primary_blind:
+        characteristics.append("Primary taxpayer is blind")
+    
+    if taxpayer.filing_status == "married_joint":
+        if taxpayer.spouse_age_65_or_older:
+            characteristics.append("Spouse is 65 or older")
+        if taxpayer.spouse_blind:
+            characteristics.append("Spouse is blind")
+    
+    if characteristics:
+        return "Taxpayer Characteristics: " + ", ".join(characteristics)
+    else:
+        return "Taxpayer Characteristics: None (using standard deduction only)"

@@ -1,4 +1,4 @@
-.PHONY: dev clean kill-server api mcp test install
+.PHONY: dev clean kill-server api mcp test install both sync-test help
 
 # Development server with auto-reload
 dev: clean kill-server
@@ -31,6 +31,16 @@ mcp: clean
 	@echo "🚀 Starting Profit MCP server..."
 	@uv run python -m profit.servers.mcp_server
 
+# Run both HTTP and MCP servers
+both: clean kill-server
+	@chmod +x run_both.sh
+	@./run_both.sh
+
+# Test server synchronization
+sync-test: clean
+	@echo "🔄 Testing HTTP and MCP server synchronization..."
+	@uv run python test_server_sync.py
+
 # Run tests
 test: clean
 	@echo "🧪 Running tests..."
@@ -47,6 +57,8 @@ help:
 	@echo "  make dev          - Start API in development mode with hot reload"
 	@echo "  make api          - Start API in production mode"
 	@echo "  make mcp          - Start MCP server"
+	@echo "  make both         - Run both HTTP and MCP servers"
+	@echo "  make sync-test    - Test that HTTP and MCP servers are synchronized"
 	@echo "  make clean        - Clean Python cache files"
 	@echo "  make kill-server  - Kill any process on port 8000"
 	@echo "  make test         - Run tests"
