@@ -7,14 +7,14 @@ requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28.1",
     "mcp[cli]>=1.19.0",
-    "fastapi>=0.115.0",
-    "uvicorn>=0.32.0",
+    "fastapi[standard]>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
     "pydantic>=2.0.0",
 ]
 
 [project.scripts]
-profit-api = "api:main"
-profit-mcp = "profit:main"
+profit-api = "profit.servers.http_server:main"
+profit-mcp = "profit.servers.mcp_server:main"
 
 [build-system]
 requires = ["hatchling"]

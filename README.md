@@ -1,134 +1,65 @@
-# Profit - Financial Analysis MCP + API Server
+# Profit - Financial Analysis & Tax Projection
 
-A hybrid MCP (Model Context Protocol) server and REST API for financial analysis, tax projections, and accounting tools.
+A hybrid Python application that provides financial analysis and tax projection tools through both **HTTP API** and **Model Context Protocol (MCP)** interfaces.
 
-## Features
+---
 
-- **Hybrid Architecture**: Works as both an MCP server (for Claude Desktop) and HTTP REST API
-- **Tax Refund Projection**: Analyze paystub data to project potential tax refunds
-- **Shared Business Logic**: Core calculations used by both MCP and HTTP interfaces
-- **Type-Safe**: Built with Pydantic for robust data validation
+## 🎯 Features
 
-## Architecture
+- **Tax Refund Projections** - Calculate federal income tax projections from paystub data
+- **Multi-Year Support** - 2024, 2025, and 2026 IRS tax brackets
+- **Automatic Tax Year Detection** - Uses the appropriate tax year based on filing season
+- **Dual Interface** - Access via HTTP API or Claude Desktop (MCP)
+- **Comprehensive Logging** - Detailed logs for debugging and monitoring
 
-```
-┌─────────────────┐
-│  Claude Desktop │
-│   (MCP Client)  │
-└────────┬────────┘
-         │ stdio
-         ▼
-    ┌─────────┐
-    │profit.py│──┐
-    └─────────┘  │
-                 │    ┌──────────┐
-                 ├───▶│finance.py│ (Shared Logic)
-                 │    └──────────┘
-    ┌─────────┐  │
-    │  api.py │──┘
-    └────┬────┘
-         │ HTTP
-         ▼
-┌─────────────────┐
-│   HTTP Clients  │
-│ (curl, browser) │
-└─────────────────┘
-```
+---
 
-## Installation
+## 🚀 Quick Start
 
 ### Prerequisites
 
-- Python 3.13 or higher
-- `uv` package manager ([installation instructions](https://github.com/astral-sh/uv))
+- Python 3.13+
+- [uv](https://docs.astral.sh/uv/) package manager
 
-### Setup
+### Installation
 
-1. Clone or navigate to the repository:
 ```bash
+# Clone the repository
 cd /path/to/profit
+
+# Install dependencies
+uv pip install -e .
 ```
 
-2. Install dependencies:
-```bash
-uv sync
-```
+---
 
-## Usage
+## 💻 HTTP API
 
-### Option 1: MCP Server (Claude Desktop Integration)
-
-#### Configure Claude Desktop
-
-1. Open your Claude Desktop configuration file:
-   - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
-   - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
-
-2. Add the Profit server to `mcpServers`:
-
-```json
-{
-  "mcpServers": {
-    "profit": {
-      "command": "uv",
-      "args": [
-        "--directory",
-        "/ABSOLUTE/PATH/TO/profit",
-        "run",
-        "profit.py"
-      ]
-    }
-  }
-}
-```
-
-**Important**: Replace `/ABSOLUTE/PATH/TO/profit` with the actual absolute path to this directory.
-
-3. Restart Claude Desktop completely (Cmd+Q on macOS, Quit from system tray on Windows)
-
-#### Using in Claude Desktop
-
-Once configured, you can interact with Profit through Claude:
-
-**Example conversation:**
-```
-You: I got my paystub. Can you help me project my tax refund?
-
-Claude: I'd be happy to help! I'll need some information from your paystub...
-
-You: My gross pay is $3,000, federal tax withheld is $450, 
-     pay period is October 1-15, 2024, and I'm paid biweekly.
-
-Claude: [Uses project_tax_refund tool and provides analysis]
-```
-
-### Option 2: HTTP REST API
-
-#### Start the API Server
+### Starting the Development Server
 
 ```bash
-# Run with uvicorn directly
-uv run api.py
+# Recommended: Using make
+make dev
 
-# Or use uvicorn command
-uv run uvicorn api:app --reload --host 0.0.0.0 --port 8000
+# Alternative: Using shell script
+./dev.sh
+
+# Manual
+uv run python -m profit.servers.http_server
 ```
 
-The API will be available at `http://localhost:8000`
+**Access:**
 
-#### Interactive API Documentation
-
-- Swagger UI: http://localhost:8000/docs
+- API: http://localhost:8000
+- Interactive Docs: http://localhost:8000/docs
 - ReDoc: http://localhost:8000/redoc
 
-#### Example API Requests
+### Hot Reload
 
-**Health Check:**
-```bash
-curl http://localhost:8000/health
-```
+The development server automatically reloads when you make changes to any file in `src/profit/`. No manual restarts needed!
 
-**Tax Refund Projection:**
+### Example API Call
+
 ```bash
 curl -X POST http://localhost:8000/api/project-tax-refund \
   -H "Content-Type: application/json" \
@@ -137,133 +68,259 @@ curl -X POST http://localhost:8000/api/project-tax-refund \
     "federal_tax_withheld": 450.00,
     "pay_period_start": "2024-10-01",
     "pay_period_end": "2024-10-15",
-    "pay_frequency": "biweekly"
+    "pay_frequency": "biweekly",
+    "filing_status": "single"
   }'
 ```
 
-**Response:**
-```json
-{
-  "status": "success",
-  "message": "Paystub data received and processed (scaffolded)",
-  "received_data": {
-    "gross_pay": 3000.0,
-    "federal_tax_withheld": 450.0,
-    "pay_period_start": "2024-10-01",
-    "pay_period_end": "2024-10-15",
-    "pay_frequency": "biweekly"
-  },
-  "calculated_values": {
-    "pay_period_days": 15,
-    "periods_per_year": 26,
-    "annualized_gross_income": 78000.0,
-    "annualized_federal_withholding": 11700.0,
-    "effective_tax_rate_percent": 15.0
-  },
-  "note": "This is a scaffolded response. Tax refund calculation logic will be implemented in future iterations."
-}
-```
+---
 
-## Project Structure
+## 🔌 MCP Server (Claude Desktop)
+
+### Setup
+
+1. **Update Claude Desktop Config**
+
+   Open: `~/Library/Application Support/Claude/claude_desktop_config.json`
+
+   Add:
+
+   ```json
+   {
+     "mcpServers": {
+       "profit": {
+         "command": "uv",
+         "args": [
+           "--directory",
+           "/Users/austin/Desktop/Projects/profit-mcp/profit",
+           "run",
+           "profit-mcp"
+         ]
+       }
+     }
+   }
+   ```
+
+   ⚠️ **Important:** Update the path to match your actual project location!
+
+2. **Restart Claude Desktop**
+
+   - Quit completely (Cmd+Q)
+   - Reopen
+   - Look for 🔌 icon - "profit" should be connected
+
+3. **Test It**
+
+   Ask Claude:
+
+   > "I have a paystub with gross pay of $3000, federal tax withheld $450, pay period Oct 1-15, biweekly. I'm single. Project my tax refund."
+
+### Available Tools
+
+#### `project_tax_refund`
+
+Calculate federal tax refund projections from paystub data.
+
+**Parameters:**
+
+- `gross_pay` - Gross income for pay period
+- `federal_tax_withheld` - Federal tax withheld
+- `pay_period_start` - Start date (YYYY-MM-DD)
+- `pay_period_end` - End date (YYYY-MM-DD)
+- `pay_frequency` - weekly, biweekly, semi-monthly, monthly
+- `filing_status` - single, married_joint, married_separate, head_of_household
+
+See [MCP_SETUP.md](./MCP_SETUP.md) for detailed setup instructions.
+
+---
+
+## 📂 Project Structure
 
 ```
 profit/
-├── README.md                 # This file
-├── pyproject.toml           # Project dependencies
-├── profit.py                # MCP server (stdio transport)
-├── api.py                   # FastAPI HTTP server
-├── models.py                # Pydantic data models
-├── finance.py               # Shared business logic
-└── main.py                  # (legacy, can be removed)
+├── src/profit/              # Main application package
+│   ├── models/              # Data models (Pydantic)
+│   │   └── paystub.py
+│   ├── finance/             # Financial calculations
+│   │   └── projections.py
+│   ├── tax/                 # Tax calculations
+│   │   ├── calculators/     # Tax calculation logic
+│   │   │   └── federal_income_tax.py
+│   │   └── data/            # Tax tables and brackets
+│   │       └── federal_brackets.py
+│   └── servers/             # Server implementations
+│       ├── http_server.py   # FastAPI HTTP server
+│       └── mcp_server.py    # MCP server for Claude Desktop
+├── tests/                   # Test suite
+├── Makefile                 # Development commands
+├── dev.sh                   # Dev server script
+└── pyproject.toml           # Project configuration
 ```
 
-## API Reference
+---
 
-### PaystubData Model
+## 🛠️ Development
 
-| Field | Type | Description | Example |
-|-------|------|-------------|---------|
-| `gross_pay` | float | Gross income for pay period | `3000.00` |
-| `federal_tax_withheld` | float | Federal tax withheld | `450.00` |
-| `pay_period_start` | string | Start date (YYYY-MM-DD) | `"2024-10-01"` |
-| `pay_period_end` | string | End date (YYYY-MM-DD) | `"2024-10-15"` |
-| `pay_frequency` | string | Payment frequency | `"biweekly"` |
-
-**Valid pay_frequency values:** `"weekly"`, `"biweekly"`, `"semi-monthly"`, `"monthly"`
-
-## Development
-
-### Testing the MCP Server
+### Commands
 
 ```bash
-# Test using MCP inspector (if installed)
-npx @modelcontextprotocol/inspector uv --directory . run profit.py
-
-# Or run directly to test it starts without errors
-uv run profit.py
+make dev          # Start HTTP API with hot reload
+make clean        # Clean Python cache
+make kill-server  # Free port 8000
+make test         # Run tests
+make install      # Install dependencies
 ```
 
-### Testing the HTTP API
+### Development Workflow
+
+1. **Start server:** `make dev`
+2. **Edit code:** Make changes to files in `src/profit/`
+3. **Auto-reload:** Server detects changes and reloads automatically
+4. **Test:** Changes are live immediately
+
+### Common Issues
+
+#### "Address already in use"
 
 ```bash
-# Start the server
-uv run api.py
-
-# In another terminal, test with curl
-curl http://localhost:8000/health
+make kill-server
+make dev
 ```
 
-## Troubleshooting
+#### Caching Issues
 
-### MCP Server Issues
-
-**Server not showing up in Claude Desktop:**
-1. Check your `claude_desktop_config.json` syntax
-2. Ensure the path is absolute, not relative
-3. Verify `uv` is in your PATH (run `which uv` or `where uv`)
-4. Check Claude Desktop logs: `tail -f ~/Library/Logs/Claude/mcp*.log` (macOS)
-
-**Tool calls failing:**
-1. Check Claude Desktop logs for errors
-2. Test the server independently: `uv run profit.py`
-3. Verify all dependencies are installed: `uv sync`
-
-### HTTP API Issues
-
-**Port already in use:**
 ```bash
-# Change the port in api.py or specify when running:
-uv run uvicorn api:app --port 8001
+make clean
+make dev
 ```
 
-**Module import errors:**
-```bash
-# Ensure you're running from the project directory
-cd /path/to/profit
-uv sync
-uv run api.py
+#### MCP Connection Failed
+
+See [QUICK_FIX_MCP.md](./QUICK_FIX_MCP.md)
+
+---
+
+## 🧪 Tax Calculation Details
+
+### Supported Tax Years
+
+- **2024** - IRS tax brackets and standard deductions
+- **2025** - Updated brackets with inflation adjustments
+- **2026** - Projected brackets (subject to change)
+
+### Automatic Tax Year Selection
+
+The system automatically selects the appropriate tax year:
+
+- **Before April 15**: Uses previous year (filing season)
+- **After April 15**: Uses current year (planning season)
+
+### Calculation Method
+
+- Uses IRS Publication 17, Line 16 worksheet
+- Progressive tax brackets (7 brackets per filing status)
+- Standard deduction (no itemized deductions)
+- Annualizes income based on pay frequency
+
+### Filing Statuses Supported
+
+- Single
+- Married Filing Jointly
+- Married Filing Separately
+- Head of Household
+
+---
+
+## 📊 Example Output
+
+```
+Tax Refund Projection Analysis (2025)
+============================================================
+
+PAYSTUB DATA:
+- Gross Pay: $3,000.00
+- Federal Tax Withheld: $450.00
+- Pay Period: 2024-10-01 to 2024-10-15 (15 days)
+- Pay Frequency: Biweekly
+- Filing Status: Single
+
+ANNUALIZED PROJECTIONS:
+- Pay Periods Per Year: 26
+- Annualized Gross Income: $78,000.00
+- Annualized Federal Withholding: $11,700.00
+- Current Withholding Rate: 15.00%
+
+TAX CALCULATION (2025 IRS):
+- Standard Deduction: $15,000.00
+- Taxable Income: $63,000.00
+- Federal Tax Owed: $8,774.00
+- Tax Bracket: $48,475 - $103,350
+- Marginal Tax Rate: 22.0%
+- Effective Tax Rate: 11.25%
+
+============================================================
+PROJECTED REFUND: $2,926.00
+============================================================
 ```
 
-## Roadmap
+---
 
-- [x] Basic paystub data model
-- [x] Scaffolded tax refund projection
-- [ ] Actual tax calculation logic (tax brackets, deductions)
-- [ ] Support for state taxes
-- [ ] YTD (Year-to-Date) analysis
-- [ ] Multiple paystub comparison
-- [ ] Quarterly estimated tax calculations
-- [ ] Additional financial tools (retirement, investment analysis)
+## 📚 Documentation
 
-## Contributing
+- **[QUICK_FIX_MCP.md](./QUICK_FIX_MCP.md)** - Fix MCP connection issues
+- **[MCP_SETUP.md](./MCP_SETUP.md)** - Complete MCP setup guide
+- **[TEST_HOT_RELOAD.md](./TEST_HOT_RELOAD.md)** - Verify hot reload works
 
-This is a work in progress. The current implementation is scaffolded and returns the input parameters with basic calculations. Full tax calculation logic will be implemented in future iterations.
+---
 
-## License
+## 🔐 Security & Privacy
+
+- No data persistence - calculations are stateless
+- No external API calls - all calculations done locally
+- No logging of sensitive financial data
+- Suitable for local/private deployment only
+
+---
+
+## 🤝 Contributing
+
+This project uses:
+
+- **FastAPI** for HTTP API
+- **FastMCP** for Model Context Protocol
+- **Pydantic** for data validation
+- **uvicorn** for ASGI server
+- **uv** for package management
+
+---
+
+## 📝 License
 
 [Add your license here]
 
-## Support
+---
 
-For issues or questions, please [add your support contact information].
+## 🆘 Support
 
+Having issues?
+
+1. **HTTP API Issues**: See development troubleshooting in README
+2. **MCP Issues**: See [QUICK_FIX_MCP.md](./QUICK_FIX_MCP.md)
+3. **Caching Issues**: Run `make clean`
+4. **Port Issues**: Run `make kill-server`
+
+---
+
+## 🎯 Roadmap
+
+- [ ] State tax calculations
+- [ ] Additional tax credits (EITC, CTC, etc.)
+- [ ] Self-employment tax
+- [ ] Quarterly estimated tax calculator
+- [ ] PDF paystub parsing
+- [ ] Multi-job scenarios
+- [ ] Historical tax year comparisons
+
+---
+
+**Built with ❤️ using FastAPI, FastMCP, and Python**

@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "profit": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "/Users/austin/Desktop/Projects/profit-mcp/profit",
+        "run",
+        "profit-mcp"
+      ]
+    }
+  }
+}

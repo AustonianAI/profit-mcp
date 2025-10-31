@@ -242,7 +242,7 @@ TAX_DATA: Dict[int, Dict[str, Any]] = {
     2025: {
         "standard_deductions": {
             "single": 15_000,
-            "married_joint": 30_000,
+            "married_joint": 31_500,
             "married_separate": 15_000,
             "head_of_household": 22_500,
         },

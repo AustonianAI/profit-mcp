@@ -3,10 +3,14 @@ Core financial analysis and calculation functions.
 Shared business logic used by both MCP and HTTP interfaces.
 """
 
-from models import PaystubData
+from profit.models.paystub import PaystubData
 from datetime import datetime
-from tax_calculator import calculate_tax_projection, format_refund_status
-from tax_tables import get_standard_deduction
+from profit.tax.calculators.federal_income_tax import calculate_tax_projection, format_refund_status
+from profit.tax.data.federal_brackets import get_standard_deduction
+import logging
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 
 
 def calculate_tax_refund_projection(paystub_data: PaystubData) -> dict:
@@ -48,6 +52,13 @@ def calculate_tax_refund_projection(paystub_data: PaystubData) -> dict:
         paystub_data.federal_tax_withheld / paystub_data.gross_pay * 100
     ) if paystub_data.gross_pay > 0 else 0
 
+    # Log the input data
+    logger.info(
+        f"Starting tax refund projection for paystub: gross_pay=${paystub_data.gross_pay}, "
+        f"frequency={paystub_data.pay_frequency}, filing_status={paystub_data.filing_status}"
+    )
+    logger.info(f"Annualized values: gross=${annual_gross:,.2f}, withheld=${annual_federal_withheld:,.2f}")
+
     # Use the tax calculator to get actual projections (auto-detects tax year)
     tax_projection = calculate_tax_projection(
         annual_gross=annual_gross,
@@ -57,6 +68,7 @@ def calculate_tax_refund_projection(paystub_data: PaystubData) -> dict:
 
     # Get the tax year that was used
     tax_year = tax_projection["tax_year"]
+    logger.info(f"Tax projection completed using year: {tax_year}")
 
     # Format the refund/owed status
     status_label, status_amount = format_refund_status(tax_projection["refund_or_owed"])

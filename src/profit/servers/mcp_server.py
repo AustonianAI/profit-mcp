@@ -5,8 +5,8 @@ Provides tax refund projections and other financial analysis capabilities via MC
 
 import json
 from mcp.server.fastmcp import FastMCP
-from models import PaystubData
-from finance import calculate_tax_refund_projection
+from profit.models.paystub import PaystubData
+from profit.finance.projections import calculate_tax_refund_projection
 
 # Initialize FastMCP server
 mcp = FastMCP("profit")
